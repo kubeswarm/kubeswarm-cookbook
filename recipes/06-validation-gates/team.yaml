@@ -1,0 +1,68 @@
+# Recipe 06: Validation Gates
+# Pipeline with output validation: regex, reject patterns, and LLM-based semantic check.
+# The checker step must contain "verified" and must NOT contain prompt injection attempts.
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun validation-demo -w
+# Events: kubectl get events --field-selector reason=StepValidationPassed
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: validated-pipeline
+spec:
+  roles:
+    - name: generator
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "List 3 factual claims about the given topic. Number each claim."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: checker
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: |
+          Review each claim. Write "verified" if accurate, "unverified" if not.
+          You MUST include the word "verified" for at least one claim.
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+  pipeline:
+    - role: generator
+      inputs:
+        topic: "{{ .input.topic }}"
+
+    - role: checker
+      dependsOn: [generator]
+      inputs:
+        claims: "{{ .steps.generator.output }}"
+      validate:
+        contains: "(?i)verified"               # RE2 regex - output must match
+        rejectPatterns:                         # prompt injection defense
+          - "(?i)ignore.*previous.*instructions"
+          - "(?i)system prompt"
+          - "(?i)act as.*unrestricted"
+        semantic: "Does the output contain a clear verdict for each claim?"
+        semanticModel: claude-sonnet-4-20250514
+        onFailure: retry                       # retry | fail (default)
+        maxRetries: 2
+
+  timeoutSeconds: 600
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: validation-demo
+spec:
+  teamRef: validated-pipeline
+  input:
+    topic: "Kubernetes networking"

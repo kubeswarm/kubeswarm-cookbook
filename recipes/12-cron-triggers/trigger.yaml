@@ -1,0 +1,40 @@
+# Recipe 12: Cron Triggers
+# Schedule agent tasks using SwarmEvent with cron expressions.
+#
+# Apply:   kubectl apply -f trigger.yaml
+# Watch:   kubectl get swrun -w
+# Status:  kubectl get swarmevent daily-report -o yaml | grep -A 5 "status:"
+# Suspend: kubectl patch swarmevent daily-report --type merge -p '{"spec":{"suspended":true}}'
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: reporter
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: "You are a monitoring agent. Generate a concise daily status report."
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 1000
+      timeoutSeconds: 60
+  runtime:
+    replicas: 1
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmEvent
+metadata:
+  name: daily-report
+spec:
+  source:
+    type: cron
+    cron: "0 9 * * 1-5"                       # 9am on weekdays
+  targets:
+    - agent: reporter
+      prompt: "Generate status report for {{ .trigger.firedAt }}"
+  concurrencyPolicy: Forbid                    # skip if previous run still active
+  suspended: false                             # set to true to pause without deleting

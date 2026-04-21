@@ -1,0 +1,35 @@
+# Recipe 04: Routed Dispatch - Registry and Team
+# The registry indexes agent capabilities. The routed team uses an LLM
+# to pick the best agent for each task.
+#
+# Apply:  kubectl apply -f agents.yaml -f registry.yaml
+# Watch:  kubectl get swrun route-demo -w
+# Check:  kubectl get swrun route-demo -o jsonpath='{.status.steps[0].resolvedAgent}'
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRegistry
+metadata:
+  name: default
+spec:
+  scope: namespace-scoped                      # index agents in this namespace only
+  maxDepth: 3                                  # max delegation chain depth
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: routed-team
+spec:
+  routing:
+    registryRef:
+      name: default
+    model: claude-sonnet-4-20250514            # lightweight model for routing decisions
+    fallback: math-solver                      # used when no capability matches
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: route-demo
+spec:
+  teamRef: routed-team
+  input:
+    task: "Translate 'good morning' to Japanese"

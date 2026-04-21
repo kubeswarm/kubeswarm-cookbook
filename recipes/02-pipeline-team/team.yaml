@@ -1,0 +1,73 @@
+# Recipe 02: Pipeline Team
+# Three agents work in sequence: research -> verify -> write.
+# Each step receives the previous step's output via Go template expressions.
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun pipeline-demo -w
+# Steps:  kubectl get swrun pipeline-demo -o yaml | grep -A 5 "steps:"
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: research-pipeline
+spec:
+  roles:
+    - name: researcher
+      model: claude-sonnet-4-20250514   # or: gpt-4o
+      prompt:
+        inline: "You are a researcher. Given a topic, list 3 key facts with sources."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: fact-checker
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a fact checker. Review the claims and mark each as verified or unverified."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: writer
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a writer. Summarize the verified findings in one clear paragraph."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+  pipeline:
+    - role: researcher
+      inputs:
+        topic: "{{ .input.topic }}"           # injected from SwarmRun.spec.input
+
+    - role: fact-checker
+      dependsOn: [researcher]                  # waits for researcher to complete
+      inputs:
+        claims: "{{ .steps.researcher.output }}" # receives researcher's output
+
+    - role: writer
+      dependsOn: [fact-checker]
+      inputs:
+        findings: "{{ .steps.fact-checker.output }}"
+
+  output: "{{ .steps.writer.output }}"         # final pipeline result
+  timeoutSeconds: 600
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: pipeline-demo
+spec:
+  teamRef: research-pipeline
+  input:
+    topic: "Benefits of container orchestration"

@@ -1,0 +1,62 @@
+# Recipe 13: Notifications
+# Send alerts to Discord, Slack, or any webhook when runs complete or budgets hit thresholds.
+#
+# Apply:  kubectl apply -f notify.yaml
+# Test:   Trigger a SwarmRun for research-team and check your webhook
+#
+# NOTE: Replace the webhook URL with your own Discord/Slack incoming webhook.
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmNotify
+metadata:
+  name: team-alerts
+spec:
+  "on":                                        # quoted because `on` is a YAML keyword
+    - TeamSucceeded
+    - TeamFailed
+    - BudgetWarning
+    - BudgetExceeded
+  channels:
+    - type: webhook
+      webhook:
+        url: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
+        method: POST
+        headers:
+          - name: Content-Type
+            value: application/json
+      template: '{"content": "[kubeswarm] **{{ .Event }}** | run={{ .RunName }} team={{ .Team }} phase={{ .Phase }} tokens={{ .TotalTokens }}"}'
+  rateLimitSeconds: 60                         # min interval between notifications
+---
+# Team that links to the notification policy via notifyRef
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: notified-team
+spec:
+  notifyRef:
+    name: team-alerts                          # link to the SwarmNotify above
+  roles:
+    - name: worker
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a helpful assistant."
+      limits:
+        tokensPerCall: 1000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+  pipeline:
+    - role: worker
+      inputs:
+        task: "{{ .input.task }}"
+  timeoutSeconds: 300
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: notify-demo
+spec:
+  teamRef: notified-team
+  input:
+    task: "Explain Kubernetes services in one paragraph"

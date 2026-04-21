@@ -1,0 +1,100 @@
+# Recipe 05: Advisor Pattern
+# An executor agent consults advisors during its task. Advisors receive
+# the executor's recent conversation context and return guidance.
+#
+# Apply:  kubectl apply -f agents.yaml
+# Watch:  kubectl get swrun advisor-demo -w
+# Logs:   kubectl logs -l kubeswarm.io/agent=executor | grep consult
+---
+# Advisor 1: Architecture
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: arch-advisor
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: |
+      You are a senior architect. Review the context and give concise,
+      actionable advice on design decisions.
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  runtime:
+    replicas: 1
+---
+# Advisor 2: Security
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: sec-advisor
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: |
+      You are a security specialist. Review code and designs for
+      vulnerabilities. Be specific about the issue and the fix.
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  runtime:
+    replicas: 1
+---
+# Executor: consults both advisors
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: executor
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: |
+      You are a software engineer. You have two advisors:
+      - consult_architect: ask about design decisions
+      - review_security: ask about security concerns
+      Use them when the task involves architecture or security.
+  agents:
+    - name: architect
+      agentRef:
+        name: arch-advisor
+      role: advisor                            # auto-injects consult_architect tool
+      trust: internal
+      instructions: "Consult for architectural decisions."
+      contextPropagation:
+        recentMessages: 10                     # send last 10 messages as context
+        maxCallsPerTask: 3
+        timeoutSeconds: 60
+
+    - name: security
+      agentRef:
+        name: sec-advisor
+      role: advisor
+      trust: internal
+      instructions: "Consult for security review."
+      contextPropagation:
+        recentMessages: 5
+        maxCallsPerTask: 2
+        timeoutSeconds: 60
+        excludeSystemPrompt: true              # don't leak executor's system prompt
+        toolName: review_security              # custom tool name (default: consult_security)
+
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 4000
+      timeoutSeconds: 180
+  runtime:
+    replicas: 1
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: advisor-demo
+spec:
+  agent: executor
+  prompt: "Design a REST API authentication system for a multi-tenant SaaS app."

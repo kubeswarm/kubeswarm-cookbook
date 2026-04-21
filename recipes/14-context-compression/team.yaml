@@ -1,0 +1,61 @@
+# Recipe 14: Context Compression
+# Compress verbose step output before passing it to downstream steps.
+# Reduces token usage when upstream agents produce long output.
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun compress-demo -w
+# Check:  kubectl get swrun compress-demo -o yaml | grep compressionTokens
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: compress-pipeline
+spec:
+  roles:
+    - name: researcher
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "Write a very detailed explanation of the topic. At least 500 words."
+      limits:
+        tokensPerCall: 4000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: summarizer
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "Summarize the key points in 2-3 sentences."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+  pipeline:
+    - role: researcher
+      inputs:
+        topic: "{{ .input.topic }}"
+      contextPolicy:
+        strategy: compress                     # full | compress | extract | none
+        compress:
+          model: claude-sonnet-4-20250514      # cheap model recommended (e.g. claude-haiku)
+
+    - role: summarizer
+      dependsOn: [researcher]
+      inputs:
+        # This receives the COMPRESSED output, not the full verbose text
+        content: "{{ .steps.researcher.output }}"
+
+  timeoutSeconds: 600
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: compress-demo
+spec:
+  teamRef: compress-pipeline
+  input:
+    topic: "Kubernetes pod networking and CNI plugins"

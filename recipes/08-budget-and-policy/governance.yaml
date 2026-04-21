@@ -1,0 +1,74 @@
+# Recipe 08: Budget and Policy
+# Namespace-level governance: cost limits and compliance enforcement.
+#
+# Apply:  kubectl apply -f governance.yaml
+# Check:  kubectl get swarmpolicy ns-policy -o yaml | grep -A 5 "agentCount"
+# Budget: kubectl get swarmbudgets team-budget -o yaml | grep -A 5 "status:"
+---
+# Budget: $100/day with hard stop
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmBudget
+metadata:
+  name: team-budget
+spec:
+  selector:
+    namespace: default                         # applies to all teams in this namespace
+  period: daily                                # daily | weekly | monthly
+  limit: "100.00"                              # USD
+  currency: USD
+  warnAt: 80                                   # fire BudgetWarning at 80%
+  hardStop: true                               # block new runs when exceeded
+---
+# Policy: enforce model restrictions and require budgets
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmPolicy
+metadata:
+  name: ns-policy
+spec:
+  enforcementMode: Enforce                     # Audit | Warn | Enforce
+
+  models:
+    allowed:                                   # glob patterns
+      - "claude-*"
+      - "gpt-*"
+    denied:
+      - "*:free"                               # block free-tier models in prod
+
+  tools:
+    deny:
+      - "shell/*"                              # block shell access namespace-wide
+      - "exec/*"
+
+  requirements:
+    budgetRef: true                            # every agent must reference a budget
+    audit: true                                # every agent must have audit logging
+
+  limits:
+    maxTokensPerCall: 16000
+    maxTimeoutSeconds: 300
+    maxDailyTokens: 1000000
+---
+# A compliant agent: has budgetRef, allowed model, audit enabled
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: compliant-agent
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: "You are a compliant agent."
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    budgetRef:
+      name: team-budget                        # satisfies requirements.budgetRef
+    limits:
+      tokensPerCall: 4000
+      timeoutSeconds: 120
+  observability:
+    auditLog:
+      mode: actions                            # satisfies requirements.audit
+  runtime:
+    replicas: 1

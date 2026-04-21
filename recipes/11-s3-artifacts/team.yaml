@@ -1,0 +1,63 @@
+# Recipe 11: S3 Artifact Storage
+# Pipeline saves task output to S3 (or MinIO) automatically.
+#
+# Prerequisites:
+#   - MinIO or S3 bucket with credentials
+#   - kubectl create secret generic s3-creds -n default \
+#       --from-literal=AWS_ACCESS_KEY_ID=your-key \
+#       --from-literal=AWS_SECRET_ACCESS_KEY=your-secret
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun artifact-demo -w
+# Check:  kubectl get swrun artifact-demo -o jsonpath='{.status.steps[0].artifacts}'
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: report-pipeline
+spec:
+  roles:
+    - name: writer
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "Write a technical report on the given topic. Output markdown."
+      limits:
+        tokensPerCall: 4000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+      runtime:
+        artifacts:
+          saveOutput: true                     # auto-save task output as a file
+          format: markdown                     # text | json | markdown | yaml
+
+  pipeline:
+    - role: writer
+      inputs:
+        topic: "{{ .input.topic }}"
+      outputArtifacts:                         # declare expected artifacts
+        - name: report
+          description: "Technical report"
+          contentType: text/markdown
+
+  artifactStore:
+    type: s3                                   # s3 | local
+    s3:
+      bucket: my-artifacts                     # your S3 bucket name
+      region: us-east-1
+      endpoint: http://minio.default.svc:9000  # remove for real AWS S3
+      prefix: reports/
+      credentialsSecret:
+        name: s3-creds                         # Secret with AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY
+
+  timeoutSeconds: 300
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: artifact-demo
+spec:
+  teamRef: report-pipeline
+  input:
+    topic: "Kubernetes RBAC best practices"

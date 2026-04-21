@@ -1,0 +1,63 @@
+# Recipe 03: Dynamic Delegation
+# A coordinator agent receives tasks and delegates to specialists at runtime.
+# Unlike pipeline mode, the coordinator decides who to call using delegate().
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun support-demo -w
+# Output: kubectl get swrun support-demo -o jsonpath='{.status.output}'
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: support-team
+spec:
+  entry: coordinator                           # this role receives incoming tasks
+
+  roles:
+    - name: coordinator
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: |
+          You are a support coordinator. Analyze each request and delegate:
+          - billing: payment, invoice, pricing questions
+          - technical: bugs, errors, how-to questions
+          Always delegate. Never answer directly.
+      canDelegate: [billing, technical]        # roles this agent can call
+      limits:
+        tokensPerCall: 1000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: billing
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a billing specialist. Answer billing questions concisely."
+      canDelegate: []                          # leaf role - cannot delegate further
+      limits:
+        tokensPerCall: 1000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: technical
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a technical support agent. Diagnose and resolve issues."
+      canDelegate: []
+      limits:
+        tokensPerCall: 1000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: support-demo
+spec:
+  teamRef: support-team
+  prompt: "I was charged twice for my subscription last month."

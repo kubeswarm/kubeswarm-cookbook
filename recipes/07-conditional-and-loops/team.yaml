@@ -1,0 +1,98 @@
+# Recipe 07: Conditional Execution and Loops
+# Pipeline with `if` conditions to skip steps and `loop` to repeat steps.
+#
+# Apply:  kubectl apply -f team.yaml
+# Watch:  kubectl get swrun conditional-demo -w
+# Steps:  kubectl get swrun conditional-demo -o yaml | grep "phase:"
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: smart-pipeline
+spec:
+  roles:
+    - name: classifier
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "Classify the input as 'technical' or 'non-technical'. Output ONLY one word."
+      limits:
+        tokensPerCall: 500
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: tech-expert
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a technical expert. Give a detailed answer."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: casual-helper
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: "You are a friendly assistant. Answer casually."
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+    - name: improver
+      model: claude-sonnet-4-20250514
+      prompt:
+        inline: |
+          Improve the given text. Output JSON: {"text": "improved text", "needsRevision": false}
+          Set needsRevision to true only if the text still has issues.
+      limits:
+        tokensPerCall: 2000
+        timeoutSeconds: 120
+      envFrom:
+        - secretRef:
+            name: llm-keys
+
+  pipeline:
+    - role: classifier
+      inputs:
+        question: "{{ .input.question }}"
+
+    # Only one of these runs, based on classifier output
+    - role: tech-expert
+      dependsOn: [classifier]
+      if: '{{ eq .steps.classifier.output "technical" }}'
+      inputs:
+        question: "{{ .input.question }}"
+
+    - role: casual-helper
+      dependsOn: [classifier]
+      if: '{{ ne .steps.classifier.output "technical" }}'
+      inputs:
+        question: "{{ .input.question }}"
+
+    # Loop step: iterates until needsRevision=false or maxIterations reached
+    - role: improver
+      dependsOn: [tech-expert, casual-helper]
+      inputs:
+        text: "{{ .steps.tech-expert.output }}{{ .steps.casual-helper.output }}"
+      loop:
+        condition: '{{ eq (index (.steps.improver.data) "needsRevision") true }}'
+        maxIterations: 3
+      outputSchema: |
+        {"type":"object","properties":{"text":{"type":"string"},"needsRevision":{"type":"boolean"}}}
+
+  timeoutSeconds: 600
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: conditional-demo
+spec:
+  teamRef: smart-pipeline
+  input:
+    question: "How does TCP three-way handshake work?"

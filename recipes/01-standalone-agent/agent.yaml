@@ -1,0 +1,39 @@
+# Recipe 01: Standalone Agent
+# The simplest kubeswarm deployment - one agent, one task.
+#
+# Prerequisites:
+#   kubectl create secret generic llm-keys -n default \
+#     --from-literal=OPENAI_API_KEY=your-key \
+#     --from-literal=OPENAI_BASE_URL=https://api.anthropic.com/v1
+#
+# Apply:  kubectl apply -f agent.yaml
+# Watch:  kubectl get swrun hello-test -w
+# Result: kubectl get swrun hello-test -o jsonpath='{.status.output}'
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: hello-agent
+spec:
+  model: claude-sonnet-4-20250514       # or: gpt-4o, qwen2.5:7b (Ollama)
+  prompt:
+    inline: |
+      You are a helpful assistant. Answer questions concisely in 2-3 sentences.
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 1000
+      timeoutSeconds: 60
+  runtime:
+    replicas: 1
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: hello-test
+spec:
+  agent: hello-agent
+  prompt: "What is Kubernetes in simple terms?"

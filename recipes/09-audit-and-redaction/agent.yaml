@@ -1,0 +1,47 @@
+# Recipe 09: Audit Trail with PII and Secret Redaction
+# Structured audit logging with automatic scrubbing of sensitive data.
+#
+# Apply:  kubectl apply -f agent.yaml
+# Logs:   kubectl logs -l kubeswarm.io/agent=audited-agent | grep llm.turn
+# Verify: the prompt should show [REDACTED] instead of the email and API key
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: audited-agent
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: "You are a helpful assistant. Answer concisely."
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 1000
+      timeoutSeconds: 120
+  observability:
+    auditLog:
+      mode: verbose                            # off | actions | verbose
+      redact:                                  # glob patterns for field-level redaction
+        - "detail.input.*.apiKey"
+        - "detail.input.*.password"
+        - "detail.input.*.token"
+    logging:
+      level: debug                             # debug | info | warn | error
+      toolCalls: true                          # log tool invocations
+      llmTurns: true                           # log full prompt + response per task
+      redaction:
+        secrets: true                          # scrub sk-*, key-*, token-* patterns
+        pii: true                              # scrub emails, IPs, phone numbers
+  runtime:
+    replicas: 1
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: audit-demo
+spec:
+  agent: audited-agent
+  prompt: "My email is alice@example.com and my API key is sk-secret-12345-test"

@@ -1,0 +1,53 @@
+# Recipe 04: Routed Dispatch - Agent Definitions
+# Two specialist agents register capabilities with the registry.
+# The routed team's LLM router picks the best match at runtime.
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: math-solver
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: "You are a math expert. Solve problems step by step."
+  capabilities:                                # advertised to SwarmRegistry
+    - name: math
+      description: "Solve mathematical equations and word problems"
+      tags: [math, calculation]
+  infrastructure:
+    registryRef:
+      name: default                            # opt into this registry
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 2000
+      timeoutSeconds: 120
+  runtime:
+    replicas: 1
+---
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: translator
+spec:
+  model: claude-sonnet-4-20250514
+  prompt:
+    inline: "You are a translator. Translate text between languages accurately."
+  capabilities:
+    - name: translation
+      description: "Translate text between any languages"
+      tags: [language, translation]
+  infrastructure:
+    registryRef:
+      name: default
+    envFrom:
+      - secretRef:
+          name: llm-keys
+  guardrails:
+    limits:
+      tokensPerCall: 2000
+      timeoutSeconds: 120
+  runtime:
+    replicas: 1
