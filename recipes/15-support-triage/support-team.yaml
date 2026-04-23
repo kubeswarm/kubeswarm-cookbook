@@ -1,0 +1,31 @@
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmTeam
+metadata:
+  name: support-triage
+  namespace: support-triage
+spec:
+  roles:
+    - name: classifier
+      swarmAgent: ticket-classifier
+    - name: responder
+      swarmAgent: ticket-responder
+  pipeline:
+    - role: classifier
+      inputs:
+        ticket: "{{ .input.ticket }}"
+    - role: responder
+      dependsOn: [classifier]
+      inputs:
+        classification: "{{ .steps.classifier.output }}"
+        ticket: "{{ .input.ticket }}"
+  inputs:
+    - name: ticket
+      type: string
+      description: The raw support ticket text
+      required: true
+  output: |
+    Classification: {{ .steps.classifier.output }}
+    ---
+    Response: {{ .steps.responder.output }}
+  timeoutSeconds: 120
+  maxTokens: 5000

@@ -1,0 +1,28 @@
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmRun
+metadata:
+  name: ticket-001
+  namespace: support-triage
+spec:
+  teamRef: support-triage
+  input:
+    ticket: |
+      Subject: Can't access my dashboard since this morning
+
+      Hi,
+
+      I've been using your platform for 3 months now and everything was
+      fine until today. When I try to log in, I get a blank white screen
+      after entering my credentials. I've tried Chrome and Firefox, cleared
+      my cache, and even tried incognito mode. Nothing works.
+
+      This is blocking my entire team - we have a demo with a client
+      in 2 hours and need access to our analytics dashboard urgently.
+
+      Please help ASAP.
+
+      Thanks,
+      Sarah Chen
+      Acme Corp - Enterprise Plan
+  timeoutSeconds: 120
+  maxTokens: 5000

@@ -1,0 +1,35 @@
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmAgent
+metadata:
+  name: ticket-classifier
+  namespace: support-triage
+spec:
+  model: qwen2.5:7b
+  prompt:
+    inline: |
+      You are a support ticket classifier. For every ticket you receive,
+      respond with ONLY a JSON object - no other text:
+
+      {
+        "category": "<billing|technical|bug|feature-request>",
+        "priority": "<low|medium|high|critical>",
+        "summary": "<one sentence summary of the issue>"
+      }
+
+      Rules:
+      - "billing" = payment, invoice, subscription, refund, pricing
+      - "technical" = setup, configuration, integration, API, deployment
+      - "bug" = something broken, error, crash, unexpected behavior
+      - "feature-request" = new functionality, improvement, enhancement
+      - "critical" priority = service down, data loss, security issue
+      - "high" priority = blocking issue, major functionality broken
+      - "medium" priority = degraded experience, workaround exists
+      - "low" priority = cosmetic, nice-to-have, general question
+  guardrails:
+    limits:
+      tokensPerCall: 500
+      timeoutSeconds: 30
+  infrastructure:
+    envFrom:
+      - secretRef:
+          name: ollama-credentials

@@ -1,0 +1,18 @@
+apiVersion: kubeswarm.io/v1alpha1
+kind: SwarmPolicy
+metadata:
+  name: support-budget
+  namespace: support-triage
+spec:
+  enforcementMode: Enforce
+  limits:
+    maxDailyTokens: 500000
+    maxTokensPerCall: 2000
+    maxTimeoutSeconds: 120
+  tools:
+    deny:
+      - "*"
+  models:
+    allowed:
+      - "qwen*"
+      - "gpt-oss-*"
